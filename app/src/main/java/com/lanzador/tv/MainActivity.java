@@ -113,6 +113,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         prefs = getSharedPreferences("lanzador", MODE_PRIVATE);
+        alInicio = true;   // al encender la tele o reiniciar el lanzador: a la primera sección
         loadSections();
 
         LinearLayout root = new LinearLayout(this);
@@ -189,7 +190,6 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        alInicio = true;   // al volver al lanzador, siempre a la primera sección
         otrasAbiertas = false;
         reload();
         handler.removeCallbacks(tick);
