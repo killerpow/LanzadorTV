@@ -96,6 +96,7 @@ public class MainActivity extends Activity {
     private ImageView bgImage;
     private View bgShade;
     private ScrollView scroll;
+    private boolean alInicio;
     private final List<View> rowViews = new ArrayList<>();
 
     private final Runnable tick = new Runnable() {
@@ -187,6 +188,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        alInicio = true;   // al volver al lanzador, siempre a la primera sección
         reload();
         handler.removeCallbacks(tick);
         handler.post(tick);
@@ -289,6 +291,7 @@ public class MainActivity extends Activity {
     private void build() {
         View f = getCurrentFocus();
         if (f != null && f.getTag() instanceof String) focusPkg = (String) f.getTag();
+        if (alInicio) { focusPkg = null; alInicio = false; }
 
         rows.removeAllViews();
         rowViews.clear();
@@ -316,7 +319,7 @@ public class MainActivity extends Activity {
         }
 
         View target = focusPkg == null ? null : rows.findViewWithTag(focusPkg);
-        if (target == null) target = first;
+        if (target == null) { target = first; scroll.scrollTo(0, 0); }
         if (target != null) target.requestFocus();
     }
 
