@@ -97,6 +97,7 @@ public class MainActivity extends Activity {
     private View bgShade;
     private ScrollView scroll;
     private boolean alInicio;
+    private boolean otrasAbiertas;   // la fila «Aplicaciones» se enseña plegada en un botón
     private final List<View> rowViews = new ArrayList<>();
 
     private final Runnable tick = new Runnable() {
@@ -189,6 +190,7 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         alInicio = true;   // al volver al lanzador, siempre a la primera sección
+        otrasAbiertas = false;
         reload();
         handler.removeCallbacks(tick);
         handler.post(tick);
@@ -314,7 +316,20 @@ public class MainActivity extends Activity {
         for (App a : apps.values()) if (!used.contains(a.pkg)) others.add(a);
         Collections.sort(others, (x, y) -> x.label.compareToIgnoreCase(y.label));
         if (!others.isEmpty()) {
-            View v = addRow(OTHERS, others);
+            View v;
+            if (otrasAbiertas) {
+                v = addRow(OTHERS, others);
+            } else {
+                List<View> uno = new ArrayList<>();
+                View b = tile(new BitmapDrawable(getResources(), iconoCuadricula()), "Todas las aplicaciones (" + others.size() + ")", false, false, "__todas__");
+                b.setOnClickListener(x -> {
+                    otrasAbiertas = true;
+                    focusPkg = others.get(0).pkg;
+                    build();
+                });
+                uno.add(b);
+                v = addRowViews(OTHERS, uno);
+            }
             if (first == null) first = v;
         }
 
@@ -494,6 +509,21 @@ public class MainActivity extends Activity {
         } catch (Exception e) {
             return Color.parseColor("#8090B0");
         }
+    }
+
+    /** Icono de cuadrícula 3×3 para el botón «Todas las aplicaciones». */
+    private Bitmap iconoCuadricula() {
+        int n = dp(60);
+        Bitmap b = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(b);
+        android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        p.setColor(Color.WHITE);
+        float paso = n / 3f, lado = paso * 0.72f, r = lado * 0.2f;
+        for (int y = 0; y < 3; y++) for (int x = 0; x < 3; x++) {
+            float l = x * paso + (paso - lado) / 2, t = y * paso + (paso - lado) / 2;
+            c.drawRoundRect(new android.graphics.RectF(l, t, l + lado, t + lado), r, r, p);
+        }
+        return b;
     }
 
     private void sombra(TextView t) {
