@@ -14,6 +14,8 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.Outline;
+import android.animation.ValueAnimator;
+import android.graphics.Canvas;
 import android.media.tv.TvContract;
 import android.media.tv.TvInputInfo;
 import android.media.tv.TvInputManager;
@@ -439,13 +441,33 @@ public class MainActivity extends Activity {
         v.setFocusable(true);
         v.setClickable(true);
         box.setAlpha(0.9f);
+        final int normal = banner ? Color.TRANSPARENT : Color.parseColor("#40FFFFFF");
+        final int[] tono = {0};          // color principal del banner (se calcula la primera vez)
+        final ValueAnimator[] latido = {null};
         v.setOnFocusChangeListener((view, has) -> {
             float sc = has ? 1.32f : 1f;
             box.setPivotX(dp(TW) / 2f); box.setPivotY(dp(TH));
             box.animate().scaleX(sc).scaleY(sc).alpha(has ? 1f : 0.9f).setDuration(140).start();
             label.animate().alpha(has ? 1f : 0f).setDuration(140).start();
-            bg.setStroke(has ? dp(2) : 0, Color.parseColor("#CCFFFFFF"));
-            if (has) enfocarFila(view);
+            if (latido[0] != null) { latido[0].cancel(); latido[0] = null; }
+            if (has) {
+                if (tono[0] == 0) tono[0] = colorPrincipal(img);
+                final int c = tono[0];
+                // El fondo de la casilla "respira": del color del banner a casi transparente y vuelta
+                ValueAnimator va = ValueAnimator.ofFloat(0.85f, 0.12f);
+                va.setDuration(1100);
+                va.setRepeatMode(ValueAnimator.REVERSE);
+                va.setRepeatCount(ValueAnimator.INFINITE);
+                va.addUpdateListener(an -> {
+                    float f = (float) an.getAnimatedValue();
+                    bg.setColor(Color.argb(Math.round(255 * f), Color.red(c), Color.green(c), Color.blue(c)));
+                });
+                va.start();
+                latido[0] = va;
+                enfocarFila(view);
+            } else {
+                bg.setColor(normal);
+            }
         });
         return v;
     }
@@ -462,6 +484,38 @@ public class MainActivity extends Activity {
         }
         final View fila = g;
         scroll.post(() -> scroll.smoothScrollTo(0, Math.max(0, fila.getTop() - dp(6))));
+    }
+
+    /** Color que más se repite en el banner (sin contar casi blancos, negros ni transparentes). */
+    private int colorPrincipal(Drawable d) {
+        try {
+            int w = 48, h = 27;
+            Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            Canvas cv = new Canvas(b);
+            Drawable c = d.getConstantState() != null ? d.getConstantState().newDrawable().mutate() : d;
+            c.setBounds(0, 0, w, h);
+            c.draw(cv);
+            Map<Integer, int[]> cub = new HashMap<>();
+            int mejor = -1, max = 0;
+            for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+                int px = b.getPixel(x, y);
+                if (Color.alpha(px) < 160) continue;
+                int r = Color.red(px), g = Color.green(px), bl = Color.blue(px);
+                int mx = Math.max(r, Math.max(g, bl)), mn = Math.min(r, Math.min(g, bl));
+                if (mx < 40 || (mn > 215) || (mx - mn) < 28) continue;   // negro, blanco o gris
+                int k = ((r >> 5) << 6) | ((g >> 5) << 3) | (bl >> 5);
+                int[] a = cub.get(k);
+                if (a == null) { a = new int[4]; cub.put(k, a); }
+                a[0] += r; a[1] += g; a[2] += bl; a[3]++;
+                if (a[3] > max) { max = a[3]; mejor = k; }
+            }
+            b.recycle();
+            if (mejor < 0) return Color.parseColor("#8090B0");
+            int[] a = cub.get(mejor);
+            return Color.rgb(a[0] / a[3], a[1] / a[3], a[2] / a[3]);
+        } catch (Exception e) {
+            return Color.parseColor("#8090B0");
+        }
     }
 
     private void sombra(TextView t) {
