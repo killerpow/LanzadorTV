@@ -97,7 +97,9 @@ public class MainActivity extends Activity {
     private View bgShade;
     private ScrollView scroll;
     private boolean alInicio;
-    private boolean otrasAbiertas;   // la fila «Aplicaciones» se enseña plegada en un botón
+    // La fila «Aplicaciones» se enseña plegada en un botón; al salir de ella se vuelve a plegar
+    private View filaOtras, botonTodas;
+    private final List<View> tilesOtras = new ArrayList<>();
     private final List<View> rowViews = new ArrayList<>();
 
     private final Runnable tick = new Runnable() {
@@ -190,7 +192,6 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        otrasAbiertas = false;
         reload();
         handler.removeCallbacks(tick);
         handler.post(tick);
@@ -315,25 +316,27 @@ public class MainActivity extends Activity {
         List<App> others = new ArrayList<>();
         for (App a : apps.values()) if (!used.contains(a.pkg)) others.add(a);
         Collections.sort(others, (x, y) -> x.label.compareToIgnoreCase(y.label));
+        filaOtras = null; botonTodas = null; tilesOtras.clear();
         if (!others.isEmpty()) {
-            View v;
-            if (otrasAbiertas) {
-                v = addRow(OTHERS, others);
-            } else {
-                List<View> uno = new ArrayList<>();
-                View b = tile(new BitmapDrawable(getResources(), iconoCuadricula()), "Todas las aplicaciones (" + others.size() + ")", false, false, "__todas__");
-                b.setOnClickListener(x -> {
-                    otrasAbiertas = true;
-                    focusPkg = others.get(0).pkg;
-                    build();
-                });
-                uno.add(b);
-                v = addRowViews(OTHERS, uno);
+            List<View> vs = new ArrayList<>();
+            botonTodas = tile(new BitmapDrawable(getResources(), iconoCuadricula()), "Todas las aplicaciones (" + others.size() + ")", false, false, "__todas__");
+            botonTodas.setOnClickListener(x -> desplegarOtras(true));
+            vs.add(botonTodas);
+            for (App a : others) {
+                View t = tile(a.img, a.label, a.tv || a.custom, a.custom, a.pkg);
+                t.setOnClickListener(x -> launch(a));
+                t.setOnLongClickListener(x -> { appMenu(a); return true; });
+                t.setVisibility(View.GONE);
+                tilesOtras.add(t);
+                vs.add(t);
             }
-            if (first == null) first = v;
+            addRowViews(OTHERS, vs);
+            filaOtras = rowViews.get(rowViews.size() - 1);
+            if (first == null) first = botonTodas;
         }
 
         View target = focusPkg == null ? null : rows.findViewWithTag(focusPkg);
+        if (target != null && tilesOtras.contains(target)) desplegarOtras(false);   // volvemos de una app de esa fila
         if (target == null) { target = first; scroll.scrollTo(0, 0); }
         if (target != null) target.requestFocus();
     }
@@ -465,11 +468,26 @@ public class MainActivity extends Activity {
         return v;
     }
 
+    /** Abre la fila «Aplicaciones» (y pone la selección en la primera app si se pide). */
+    private void desplegarOtras(boolean enfocar) {
+        if (botonTodas == null) return;
+        botonTodas.setVisibility(View.GONE);
+        for (View t : tilesOtras) t.setVisibility(View.VISIBLE);
+        if (enfocar && !tilesOtras.isEmpty()) tilesOtras.get(0).requestFocus();
+    }
+
+    private void plegarOtras() {
+        if (botonTodas == null || botonTodas.getVisibility() == View.VISIBLE) return;
+        for (View t : tilesOtras) t.setVisibility(View.GONE);
+        botonTodas.setVisibility(View.VISIBLE);
+    }
+
     /** La fila elegida sube arriba; las de encima se apagan. */
     private void enfocarFila(View tile) {
         View g = tile;
         while (g != null && !rowViews.contains(g)) g = (View) g.getParent();
         if (g == null) return;
+        if (g != filaOtras) plegarOtras();
         int idx = rowViews.indexOf(g);
         for (int i = 0; i < rowViews.size(); i++) {
             float a = i < idx ? 0.25f : (i == idx ? 1f : 0.8f);
