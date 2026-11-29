@@ -214,6 +214,10 @@ public class MainActivity extends Activity {
             handler.post(() -> {
                 apps.clear();
                 apps.putAll(found);
+                if (!prefs.getBoolean("plantillaP1", false)) {
+                    prefs.edit().putBoolean("plantillaP1", true).apply();
+                    aplicarPlantilla();
+                }
                 build();
             });
         }).start();
@@ -413,6 +417,13 @@ public class MainActivity extends Activity {
         bg.setCornerRadius(dp(12));
         bg.setColor(banner ? Color.TRANSPARENT : Color.parseColor("#40FFFFFF"));
         box.setBackground(bg);
+        // Capa de color que "respira" detrás del banner cuando la casilla está seleccionada
+        View halo = new View(this);
+        GradientDrawable hbg = new GradientDrawable();
+        hbg.setCornerRadius(dp(12));
+        halo.setBackground(hbg);
+        halo.setAlpha(0f);
+        box.addView(halo, new FrameLayout.LayoutParams(-1, -1));
         box.setOutlineProvider(new ViewOutlineProvider() {
             @Override public void getOutline(View view, Outline o) { o.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(12)); }
         });
@@ -421,6 +432,7 @@ public class MainActivity extends Activity {
         iv.setImageDrawable(img);
         iv.setScaleType(custom ? ImageView.ScaleType.CENTER_CROP : ImageView.ScaleType.FIT_CENTER);
         if (!banner) iv.setPadding(dp(30), dp(14), dp(30), dp(14));
+        else if (!custom) iv.setPadding(dp(6), dp(4), dp(6), dp(4));   // deja ver el color alrededor del banner
         box.addView(iv, new FrameLayout.LayoutParams(-1, -1));
         v.addView(box, new LinearLayout.LayoutParams(dp(TW), dp(TH)));
 
@@ -452,21 +464,18 @@ public class MainActivity extends Activity {
             if (latido[0] != null) { latido[0].cancel(); latido[0] = null; }
             if (has) {
                 if (tono[0] == 0) tono[0] = colorPrincipal(img);
-                final int c = tono[0];
-                // El fondo de la casilla "respira": del color del banner a casi transparente y vuelta
-                ValueAnimator va = ValueAnimator.ofFloat(0.85f, 0.12f);
-                va.setDuration(1100);
+                hbg.setColor(tono[0]);
+                // La capa de color "respira": de casi transparente al color del banner y vuelta
+                ValueAnimator va = ValueAnimator.ofFloat(0.1f, 0.9f);
+                va.setDuration(1000);
                 va.setRepeatMode(ValueAnimator.REVERSE);
                 va.setRepeatCount(ValueAnimator.INFINITE);
-                va.addUpdateListener(an -> {
-                    float f = (float) an.getAnimatedValue();
-                    bg.setColor(Color.argb(Math.round(255 * f), Color.red(c), Color.green(c), Color.blue(c)));
-                });
+                va.addUpdateListener(an -> halo.setAlpha((float) an.getAnimatedValue()));
                 va.start();
                 latido[0] = va;
                 enfocarFila(view);
             } else {
-                bg.setColor(normal);
+                halo.animate().alpha(0f).setDuration(150).start();
             }
         });
         return v;
@@ -657,6 +666,8 @@ public class MainActivity extends Activity {
             toast("Activa «Lanzador TV (sustituir inicio)» en la lista");
             openSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS);
         });
+        opts.add("Organizar en secciones como Projectivy");
+        acts.add(() -> { aplicarPlantilla(); build(); toast("Secciones organizadas"); });
         boolean sinE = prefs.getBoolean("sinEntradas", false);
         opts.add("Fila de Entradas (HDMI): " + (sinE ? "OCULTA" : "VISIBLE"));
         acts.add(() -> { prefs.edit().putBoolean("sinEntradas", !sinE).apply(); build(); });
@@ -845,6 +856,54 @@ public class MainActivity extends Activity {
         focusPkg = pkg;
         save();
         build();
+    }
+
+    /** Secciones como las de Projectivy: se colocan las apps buscándolas por su nombre. */
+    private static final String[][] PLANTILLA = {
+            {"📺 Tv", "tdt", "iptv", "xiaomi tv", "tv+", "tvm", "pluto", "rakuten"},
+            {"🎬 Cine y Series", "kodi", "cineflix", "stremio"},
+            {"🍿 Streaming", "netflix", "disney", "prime video", "amazon", "max", "skyshowtime", "movistar", "atresplayer", "rtve", "filmin", "apple tv"},
+            {"🎵 Música", "spotify", "smarttube", "youtube", "music", "música"},
+            {"💪 Salud", "juanmi", "booster", "fitness", "fit"},
+    };
+
+    private static String sinTildes(String t) {
+        return java.text.Normalizer.normalize(t == null ? "" : t, java.text.Normalizer.Form.NFD).replaceAll("\\p{M}", "").toLowerCase(Locale.ROOT);
+    }
+
+    private void aplicarPlantilla() {
+        List<Section> nuevas = new ArrayList<>();
+        Set<String> puestas = new HashSet<>();
+        List<App> todas = new ArrayList<>(apps.values());
+        Collections.sort(todas, (x, y) -> x.label.compareToIgnoreCase(y.label));
+        for (String[] p : PLANTILLA) {
+            Section s = new Section(p[0]);
+            for (int k = 1; k < p.length; k++) {
+                String clave = sinTildes(p[k]);
+                for (App a : todas) {
+                    if (puestas.contains(a.pkg)) continue;
+                    if (sinTildes(a.label).contains(clave) || a.pkg.toLowerCase(Locale.ROOT).contains(clave.replace(" ", ""))) {
+                        s.apps.add(a.pkg); puestas.add(a.pkg);
+                    }
+                }
+            }
+            nuevas.add(s);
+        }
+        // Se conservan las secciones propias con las apps que no se han colocado
+        for (Section old : sections) {
+            boolean dePlantilla = false;
+            for (Section n : nuevas) if (sinTildes(n.name).endsWith(sinTildes(old.name))) dePlantilla = true;
+            Section s = dePlantilla ? null : new Section(old.name);
+            for (String pkg : old.apps) {
+                if (puestas.contains(pkg)) continue;
+                if (s == null) { for (Section n : nuevas) if (sinTildes(n.name).endsWith(sinTildes(old.name))) { n.apps.add(pkg); puestas.add(pkg); } }
+                else { s.apps.add(pkg); puestas.add(pkg); }
+            }
+            if (s != null && !s.apps.isEmpty()) nuevas.add(s);
+        }
+        sections.clear();
+        sections.addAll(nuevas);
+        save();
     }
 
     private void loadSections() {
