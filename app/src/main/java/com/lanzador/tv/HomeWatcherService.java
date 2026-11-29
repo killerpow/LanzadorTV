@@ -41,6 +41,21 @@ public class HomeWatcherService extends AccessibilityService {
             homePackages.add(pkg);
             homeActivities.add(ri.activityInfo.name);
         }
+        // Lanzadores de fábrica conocidos (por si el sistema no los enseña en la lista)
+        for (String p : new String[]{"com.google.android.apps.tv.launcherx", "com.google.android.tvlauncher",
+                "com.mitv.tvhome", "com.mitv.tvhome.atv", "com.android.tv.launcher", "com.google.android.leanbacklauncher"}) {
+            if (!p.equals(getPackageName())) homePackages.add(p);
+        }
+    }
+
+    /** ¿Es la pantalla principal del lanzador de fábrica (y no un panel suyo, como el de entradas)? */
+    private boolean esPantallaInicio(String pkg, String cls) {
+        if (cls == null || cls.isEmpty()) return true;
+        if (homeActivities.contains(cls)) return true;
+        if (!cls.startsWith(pkg) && !cls.startsWith("com.google.android.apps.tv.launcherx")) return false;
+        String c = cls.toLowerCase(java.util.Locale.ROOT);
+        if (c.contains("input") || c.contains("setting") || c.contains("search") || c.contains("dialog") || c.contains("notification")) return false;
+        return c.contains("home") || c.contains("main") || c.contains("launcher");
     }
 
     @Override
@@ -52,7 +67,7 @@ public class HomeWatcherService extends AccessibilityService {
         if (homePackages.isEmpty()) refreshHomes();
         if (!homePackages.contains(pkg.toString())) return;
         // Solo la pantalla principal del launcher original, no sus paneles (p. ej. entradas HDMI).
-        if (cls != null && !homeActivities.contains(cls.toString())) return;
+        if (!esPantallaInicio(pkg.toString(), cls == null ? null : cls.toString())) return;
 
         long now = SystemClock.elapsedRealtime();
         if (now - lastLaunch < 800) return;
