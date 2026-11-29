@@ -30,6 +30,7 @@ import android.provider.MediaStore;
 import android.provider.Settings;
 import android.text.TextUtils;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.EditText;
@@ -201,6 +202,24 @@ public class MainActivity extends Activity {
     protected void onPause() {
         super.onPause();
         handler.removeCallbacks(tick);
+    }
+
+    /** Al final (o al principio) de una fila, las flechas laterales no saltan a otra fila: se queda donde está. */
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent e) {
+        int k = e.getKeyCode();
+        if (e.getAction() == KeyEvent.ACTION_DOWN && (k == KeyEvent.KEYCODE_DPAD_RIGHT || k == KeyEvent.KEYCODE_DPAD_LEFT)) {
+            View f = getCurrentFocus();
+            if (f != null && f.getParent() instanceof LinearLayout && f.getParent().getParent() instanceof HorizontalScrollView) {
+                LinearLayout line = (LinearLayout) f.getParent();
+                int idx = line.indexOfChild(f), paso = k == KeyEvent.KEYCODE_DPAD_RIGHT ? 1 : -1;
+                boolean hayMas = false;
+                for (int i = idx + paso; i >= 0 && i < line.getChildCount(); i += paso)
+                    if (line.getChildAt(i).getVisibility() == View.VISIBLE) { hayMas = true; break; }
+                if (!hayMas) return true;
+            }
+        }
+        return super.dispatchKeyEvent(e);
     }
 
     @Override
