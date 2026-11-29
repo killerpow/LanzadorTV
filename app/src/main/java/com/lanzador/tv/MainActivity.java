@@ -13,6 +13,11 @@ import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
+import android.graphics.Outline;
+import android.media.tv.TvContract;
+import android.media.tv.TvInputInfo;
+import android.media.tv.TvInputManager;
+import android.view.ViewOutlineProvider;
 import android.graphics.Typeface;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
@@ -91,6 +96,8 @@ public class MainActivity extends Activity {
     private String pickTarget;
     private ImageView bgImage;
     private View bgShade;
+    private ScrollView scroll;
+    private final List<View> rowViews = new ArrayList<>();
 
     private final Runnable tick = new Runnable() {
         @Override public void run() {
@@ -119,45 +126,56 @@ public class MainActivity extends Activity {
         bgImage.setScaleType(ImageView.ScaleType.CENTER_CROP);
         frame.addView(bgImage, new FrameLayout.LayoutParams(-1, -1));
         bgShade = new View(this);
-        bgShade.setBackgroundColor(Color.parseColor("#99000000"));
+        // Oscurece un poco solo la izquierda y abajo, para que el fondo se vea pero el texto se lea
+        bgShade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TR_BL,
+                new int[]{Color.parseColor("#22000000"), Color.parseColor("#55000000"), Color.parseColor("#AA000000")}));
         frame.addView(bgShade, new FrameLayout.LayoutParams(-1, -1));
 
-        // Cabecera: hora + fecha a la izquierda, botón de secciones a la derecha
+        // Cabecera fija arriba a la derecha: botón de ajustes + hora + fecha (no se mueve al bajar por las filas)
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
-        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+
+        TextView settings = new TextView(this);
+        settings.setText("⚙");
+        settings.setTextColor(Color.WHITE);
+        settings.setTextSize(22);
+        settings.setGravity(Gravity.CENTER);
+        settings.setPadding(dp(12), dp(4), dp(12), dp(4));
+        sombra(settings);
+        makeFocusable(settings, settings);
+        settings.setOnClickListener(v -> settingsMenu());
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        slp.rightMargin = dp(18);
+        header.addView(settings, slp);
 
         LinearLayout timeBox = new LinearLayout(this);
         timeBox.setOrientation(LinearLayout.VERTICAL);
+        timeBox.setGravity(Gravity.END);
         clock = new TextView(this);
         clock.setTextColor(Color.WHITE);
-        clock.setTextSize(38);
+        clock.setTextSize(40);
         clock.setTypeface(Typeface.DEFAULT_BOLD);
+        clock.setGravity(Gravity.END);
+        sombra(clock);
         date = new TextView(this);
-        date.setTextColor(Color.parseColor("#9AA3C0"));
-        date.setTextSize(15);
+        date.setTextColor(Color.parseColor("#E6E9F2"));
+        date.setTextSize(16);
+        date.setGravity(Gravity.END);
+        sombra(date);
         timeBox.addView(clock);
         timeBox.addView(date);
-        header.addView(timeBox, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        header.addView(timeBox);
+        root.addView(header, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        TextView settings = new TextView(this);
-        settings.setText("⚙  Ajustes");
-        settings.setTextColor(Color.parseColor("#DDDDDD"));
-        settings.setTextSize(15);
-        settings.setPadding(dp(16), dp(8), dp(16), dp(8));
-        makeFocusable(settings, settings);
-        settings.setOnClickListener(v -> settingsMenu());
-        header.addView(settings);
-        root.addView(header);
-
-        ScrollView scroll = new ScrollView(this);
+        scroll = new ScrollView(this);
         scroll.setVerticalScrollBarEnabled(false);
         scroll.setClipChildren(false);
         scroll.setClipToPadding(false);
         rows = new LinearLayout(this);
         rows.setOrientation(LinearLayout.VERTICAL);
         rows.setClipChildren(false);
-        rows.setPadding(0, 0, 0, dp(40));
+        rows.setPadding(0, 0, 0, dp(400));   // espacio para que la última fila pueda subir arriba
         scroll.addView(rows);
         root.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
@@ -270,6 +288,7 @@ public class MainActivity extends Activity {
         if (f != null && f.getTag() instanceof String) focusPkg = (String) f.getTag();
 
         rows.removeAllViews();
+        rowViews.clear();
         Set<String> used = new HashSet<>();
         View first = null;
 
@@ -293,69 +312,160 @@ public class MainActivity extends Activity {
             if (first == null) first = v;
         }
 
+        View hdmi = addInputsRow();
+        if (first == null) first = hdmi;
+
         View target = focusPkg == null ? null : rows.findViewWithTag(focusPkg);
         if (target == null) target = first;
         if (target != null) target.requestFocus();
     }
 
-    /** Añade una fila y devuelve su primera casilla. */
+    /** Añade una fila (título + casillas) y devuelve su primera casilla. */
     private View addRow(String title, List<App> list) {
+        List<View> tiles = new ArrayList<>();
+        for (App a : list) {
+            View t = tile(a.img, a.label, a.tv || a.custom, a.custom, a.pkg);
+            t.setOnClickListener(x -> launch(a));
+            t.setOnLongClickListener(x -> { appMenu(a); return true; });
+            tiles.add(t);
+        }
+        return addRowViews(title, tiles);
+    }
+
+    private View addRowViews(String title, List<View> tiles) {
+        LinearLayout group = new LinearLayout(this);
+        group.setOrientation(LinearLayout.VERTICAL);
+        group.setClipChildren(false);
+        group.setClipToPadding(false);
+
         TextView t = new TextView(this);
         t.setText(title);
         t.setTextColor(Color.WHITE);
-        t.setTextSize(19);
-        t.setTypeface(Typeface.DEFAULT_BOLD);
-        t.setPadding(dp(4), dp(18), 0, dp(4));
-        rows.addView(t);
+        t.setTextSize(18);
+        t.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD_ITALIC));
+        t.setPadding(dp(6), dp(14), 0, 0);
+        sombra(t);
+        group.addView(t);
 
         HorizontalScrollView hs = new HorizontalScrollView(this);
         hs.setHorizontalScrollBarEnabled(false);
         hs.setClipChildren(false);
         hs.setClipToPadding(false);
-        hs.setPadding(dp(8), dp(10), dp(8), dp(10));
+        hs.setPadding(dp(30), dp(22), dp(60), dp(4));
 
         LinearLayout line = new LinearLayout(this);
         line.setOrientation(LinearLayout.HORIZONTAL);
         line.setClipChildren(false);
-        View first = null;
-        for (App a : list) {
-            View tile = tile(a);
-            line.addView(tile);
-            if (first == null) first = tile;
-        }
+        line.setClipToPadding(false);
+        for (View v : tiles) line.addView(v);
         hs.addView(line);
-        rows.addView(hs);
-        return first;
+        group.addView(hs);
+        rows.addView(group);
+        rowViews.add(group);
+        return tiles.isEmpty() ? null : tiles.get(0);
     }
 
-    private View tile(App a) {
+    /** Fila "Entradas" con las HDMI de la tele (si la tele las expone). */
+    private View addInputsRow() {
+        if (Build.VERSION.SDK_INT < 21 || prefs.getBoolean("sinEntradas", false)) return null;
+        try {
+            TvInputManager tim = (TvInputManager) getSystemService(TV_INPUT_SERVICE);
+            if (tim == null) return null;
+            List<View> tiles = new ArrayList<>();
+            for (TvInputInfo info : tim.getTvInputList()) {
+                if (!info.isPassthroughInput()) continue;
+                CharSequence lab = info.loadLabel(this);
+                Drawable ic = Build.VERSION.SDK_INT >= 24 ? info.loadIcon(this) : null;
+                if (ic == null) ic = getDrawable(android.R.drawable.ic_media_play);
+                View t = tile(ic, lab == null ? "Entrada" : lab.toString(), false, false, "input:" + info.getId());
+                final String id = info.getId();
+                t.setOnClickListener(x -> {
+                    try {
+                        Intent i = new Intent(Intent.ACTION_VIEW, TvContract.buildChannelUriForPassthroughInput(id));
+                        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(i);
+                    } catch (Exception e) { toast("Esta tele no deja abrir la entrada desde aquí"); }
+                });
+                tiles.add(t);
+            }
+            if (tiles.isEmpty()) return null;
+            return addRowViews("Entradas", tiles);
+        } catch (Exception e) { return null; }
+    }
+
+    private static final int TW = 150, TH = 84;   // tamaño de la casilla (dp), formato 16:9 como los banners de la tele
+
+    private View tile(Drawable img, String text, boolean banner, boolean custom, String tag) {
         LinearLayout v = new LinearLayout(this);
         v.setOrientation(LinearLayout.VERTICAL);
-        v.setTag(a.pkg);
-        v.setPadding(dp(4), dp(4), dp(4), dp(6));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(180), ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.rightMargin = dp(14);
+        v.setGravity(Gravity.CENTER_HORIZONTAL);
+        v.setTag(tag);
+        v.setClipChildren(false);
+        v.setClipToPadding(false);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(TW), ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.rightMargin = dp(34);
         v.setLayoutParams(lp);
 
+        FrameLayout box = new FrameLayout(this);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(12));
+        bg.setColor(banner ? Color.TRANSPARENT : Color.parseColor("#40FFFFFF"));
+        box.setBackground(bg);
+        box.setOutlineProvider(new ViewOutlineProvider() {
+            @Override public void getOutline(View view, Outline o) { o.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(12)); }
+        });
+        box.setClipToOutline(true);
         ImageView iv = new ImageView(this);
-        iv.setImageDrawable(a.img);
-        iv.setScaleType(a.custom ? ImageView.ScaleType.CENTER_CROP : ImageView.ScaleType.FIT_CENTER);
-        if (!a.tv && !a.custom) iv.setPadding(dp(22), dp(14), dp(22), dp(14));
-        v.addView(iv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(100)));
+        iv.setImageDrawable(img);
+        iv.setScaleType(custom ? ImageView.ScaleType.CENTER_CROP : ImageView.ScaleType.FIT_CENTER);
+        if (!banner) iv.setPadding(dp(30), dp(14), dp(30), dp(14));
+        box.addView(iv, new FrameLayout.LayoutParams(-1, -1));
+        v.addView(box, new LinearLayout.LayoutParams(dp(TW), dp(TH)));
 
+        // El nombre solo se ve en la casilla seleccionada (como en Projectivy)
         TextView label = new TextView(this);
-        label.setText(a.label);
-        label.setTextSize(13);
+        label.setText(text);
+        label.setTextSize(15);
+        label.setTextColor(Color.WHITE);
+        label.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD_ITALIC));
         label.setSingleLine(true);
         label.setEllipsize(TextUtils.TruncateAt.END);
         label.setGravity(Gravity.CENTER);
-        label.setPadding(dp(4), dp(6), dp(4), 0);
-        v.addView(label);
+        label.setPadding(0, dp(14), 0, 0);
+        label.setAlpha(0f);
+        sombra(label);
+        v.addView(label, new LinearLayout.LayoutParams(dp(TW + 60), ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        makeFocusable(v, label);
-        v.setOnClickListener(x -> launch(a));
-        v.setOnLongClickListener(x -> { appMenu(a); return true; });
+        v.setFocusable(true);
+        v.setClickable(true);
+        box.setAlpha(0.9f);
+        v.setOnFocusChangeListener((view, has) -> {
+            float sc = has ? 1.32f : 1f;
+            box.setPivotX(dp(TW) / 2f); box.setPivotY(dp(TH));
+            box.animate().scaleX(sc).scaleY(sc).alpha(has ? 1f : 0.9f).setDuration(140).start();
+            label.animate().alpha(has ? 1f : 0f).setDuration(140).start();
+            bg.setStroke(has ? dp(2) : 0, Color.parseColor("#CCFFFFFF"));
+            if (has) enfocarFila(view);
+        });
         return v;
+    }
+
+    /** La fila elegida sube arriba; las de encima se apagan. */
+    private void enfocarFila(View tile) {
+        View g = tile;
+        while (g != null && !rowViews.contains(g)) g = (View) g.getParent();
+        if (g == null) return;
+        int idx = rowViews.indexOf(g);
+        for (int i = 0; i < rowViews.size(); i++) {
+            float a = i < idx ? 0.25f : (i == idx ? 1f : 0.8f);
+            rowViews.get(i).animate().alpha(a).setDuration(180).start();
+        }
+        final View fila = g;
+        scroll.post(() -> scroll.smoothScrollTo(0, Math.max(0, fila.getTop() - dp(6))));
+    }
+
+    private void sombra(TextView t) {
+        t.setShadowLayer(dp(4), 0, dp(1), Color.parseColor("#CC000000"));
     }
 
     /** Fondo y animación al recibir el foco del mando. */
@@ -493,6 +603,9 @@ public class MainActivity extends Activity {
             toast("Activa «Lanzador TV (sustituir inicio)» en la lista");
             openSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS);
         });
+        boolean sinE = prefs.getBoolean("sinEntradas", false);
+        opts.add("Fila de Entradas (HDMI): " + (sinE ? "OCULTA" : "VISIBLE"));
+        acts.add(() -> { prefs.edit().putBoolean("sinEntradas", !sinE).apply(); build(); });
         opts.add("Ajustes del televisor");
         acts.add(() -> openSettings(Settings.ACTION_SETTINGS));
         new AlertDialog.Builder(this)
