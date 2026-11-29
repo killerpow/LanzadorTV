@@ -572,7 +572,7 @@ public class MainActivity extends Activity {
             opts.add("▶ Mover a la derecha");
             acts.add(() -> shift(cur, a.pkg, 1));
             opts.add("Quitar de «" + cur.name + "»");
-            acts.add(() -> { cur.apps.remove(a.pkg); focusPkg = a.pkg; save(); build(); });
+            acts.add(() -> { String q = vecino(a.pkg); cur.apps.remove(a.pkg); focusPkg = q != null ? q : a.pkg; save(); build(); });
         }
         opts.add("Cambiar imagen…");
         acts.add(() -> pickImage(a.pkg));
@@ -837,11 +837,23 @@ public class MainActivity extends Activity {
     }
 
     private void move(String pkg, Section target) {
+        String quedarse = vecino(pkg);   // seguir en la misma sección, no saltar a donde va la app
         for (Section s : sections) s.apps.remove(pkg);
         target.apps.add(pkg);
-        focusPkg = pkg;
+        focusPkg = quedarse != null ? quedarse : pkg;
         save();
         build();
+    }
+
+    /** App de al lado (la siguiente o, si era la última, la anterior) en la misma sección. */
+    private String vecino(String pkg) {
+        Section s = sectionOf(pkg);
+        if (s == null) return null;
+        List<String> visibles = new ArrayList<>();
+        for (String p : s.apps) if (apps.containsKey(p)) visibles.add(p);
+        int i = visibles.indexOf(pkg);
+        if (i < 0 || visibles.size() < 2) return null;
+        return i + 1 < visibles.size() ? visibles.get(i + 1) : visibles.get(i - 1);
     }
 
     private void shift(Section s, String pkg, int d) {
