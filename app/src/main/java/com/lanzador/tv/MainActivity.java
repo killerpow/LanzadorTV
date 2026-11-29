@@ -16,9 +16,6 @@ import android.graphics.Color;
 import android.graphics.Outline;
 import android.animation.ValueAnimator;
 import android.graphics.Canvas;
-import android.media.tv.TvContract;
-import android.media.tv.TvInputInfo;
-import android.media.tv.TvInputManager;
 import android.view.ViewOutlineProvider;
 import android.graphics.Typeface;
 import android.graphics.drawable.BitmapDrawable;
@@ -318,9 +315,6 @@ public class MainActivity extends Activity {
             if (first == null) first = v;
         }
 
-        View hdmi = addInputsRow();
-        if (first == null) first = hdmi;
-
         View target = focusPkg == null ? null : rows.findViewWithTag(focusPkg);
         if (target == null) target = first;
         if (target != null) target.requestFocus();
@@ -369,34 +363,6 @@ public class MainActivity extends Activity {
         rows.addView(group);
         rowViews.add(group);
         return tiles.isEmpty() ? null : tiles.get(0);
-    }
-
-    /** Fila "Entradas" con las HDMI de la tele (si la tele las expone). */
-    private View addInputsRow() {
-        if (Build.VERSION.SDK_INT < 21 || prefs.getBoolean("sinEntradas", false)) return null;
-        try {
-            TvInputManager tim = (TvInputManager) getSystemService(TV_INPUT_SERVICE);
-            if (tim == null) return null;
-            List<View> tiles = new ArrayList<>();
-            for (TvInputInfo info : tim.getTvInputList()) {
-                if (!info.isPassthroughInput()) continue;
-                CharSequence lab = info.loadLabel(this);
-                Drawable ic = Build.VERSION.SDK_INT >= 24 ? info.loadIcon(this) : null;
-                if (ic == null) ic = getDrawable(android.R.drawable.ic_media_play);
-                View t = tile(ic, lab == null ? "Entrada" : lab.toString(), false, false, "input:" + info.getId());
-                final String id = info.getId();
-                t.setOnClickListener(x -> {
-                    try {
-                        Intent i = new Intent(Intent.ACTION_VIEW, TvContract.buildChannelUriForPassthroughInput(id));
-                        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                        startActivity(i);
-                    } catch (Exception e) { toast("Esta tele no deja abrir la entrada desde aquí"); }
-                });
-                tiles.add(t);
-            }
-            if (tiles.isEmpty()) return null;
-            return addRowViews("Entradas", tiles);
-        } catch (Exception e) { return null; }
     }
 
     private static final int TW = 150, TH = 84;   // tamaño de la casilla (dp), formato 16:9 como los banners de la tele
@@ -668,9 +634,6 @@ public class MainActivity extends Activity {
         });
         opts.add("Organizar en secciones como Projectivy");
         acts.add(() -> { aplicarPlantilla(); build(); toast("Secciones organizadas"); });
-        boolean sinE = prefs.getBoolean("sinEntradas", false);
-        opts.add("Fila de Entradas (HDMI): " + (sinE ? "OCULTA" : "VISIBLE"));
-        acts.add(() -> { prefs.edit().putBoolean("sinEntradas", !sinE).apply(); build(); });
         opts.add("Ajustes del televisor");
         acts.add(() -> openSettings(Settings.ACTION_SETTINGS));
         new AlertDialog.Builder(this)
