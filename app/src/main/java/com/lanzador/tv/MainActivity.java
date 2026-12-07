@@ -76,6 +76,7 @@ public class MainActivity extends Activity {
 
     static class Section {
         String name;
+        String icon = "";   // "" = automático según el nombre, "-" = sin icono, otro = clave de icono 3D
         final List<String> apps = new ArrayList<>();
         Section(String n) { name = n; }
     }
@@ -327,7 +328,7 @@ public class MainActivity extends Activity {
                 if (a != null && used.add(pkg)) list.add(a);
             }
             if (!list.isEmpty()) {
-                View v = addRow(s.name, list);
+                View v = addRow(s, list);
                 if (first == null) first = v;
             }
         }
@@ -349,7 +350,7 @@ public class MainActivity extends Activity {
                 tilesOtras.add(t);
                 vs.add(t);
             }
-            addRowViews(OTHERS, vs);
+            addRowViews(OTHERS, "movil", vs);
             filaOtras = rowViews.get(rowViews.size() - 1);
             if (first == null) first = botonTodas;
         }
@@ -361,7 +362,7 @@ public class MainActivity extends Activity {
     }
 
     /** Añade una fila (título + casillas) y devuelve su primera casilla. */
-    private View addRow(String title, List<App> list) {
+    private View addRow(Section s, List<App> list) {
         List<View> tiles = new ArrayList<>();
         for (App a : list) {
             View t = tile(a.img, a.label, a.tv || a.custom, a.custom, a.pkg);
@@ -369,23 +370,36 @@ public class MainActivity extends Activity {
             t.setOnLongClickListener(x -> { appMenu(a); return true; });
             tiles.add(t);
         }
-        return addRowViews(title, tiles);
+        return addRowViews(s.name, iconoSeccion(s), tiles);
     }
 
-    private View addRowViews(String title, List<View> tiles) {
+    private View addRowViews(String title, String icono, List<View> tiles) {
         LinearLayout group = new LinearLayout(this);
         group.setOrientation(LinearLayout.VERTICAL);
         group.setClipChildren(false);
         group.setClipToPadding(false);
 
+        LinearLayout cab = new LinearLayout(this);
+        cab.setOrientation(LinearLayout.HORIZONTAL);
+        cab.setGravity(Gravity.CENTER_VERTICAL);
+        cab.setPadding(dp(6), dp(12), 0, 0);
+        int res = icono == null ? 0 : resIcono(icono);
+        if (res != 0) {
+            ImageView iv = new ImageView(this);
+            iv.setImageResource(res);
+            iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(34), dp(34));
+            lp.rightMargin = dp(10);
+            cab.addView(iv, lp);
+        }
         TextView t = new TextView(this);
-        t.setText(title);
+        t.setText(res != 0 ? sinEmoji(title) : title);
         t.setTextColor(Color.WHITE);
         t.setTextSize(18);
         t.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD_ITALIC));
-        t.setPadding(dp(6), dp(14), 0, 0);
         sombra(t);
-        group.addView(t);
+        cab.addView(t);
+        group.addView(cab);
 
         HorizontalScrollView hs = new HorizontalScrollView(this);
         hs.setHorizontalScrollBarEnabled(false);
@@ -651,7 +665,7 @@ public class MainActivity extends Activity {
     }
 
     private void sectionMenu(Section s) {
-        String[] opts = {"▲ Subir", "▼ Bajar", "Renombrar", "Borrar sección"};
+        String[] opts = {"▲ Subir", "▼ Bajar", "Renombrar", "Cambiar icono…", "Borrar sección"};
         new AlertDialog.Builder(this)
                 .setTitle(s.name)
                 .setItems(opts, (d, w) -> {
@@ -660,7 +674,8 @@ public class MainActivity extends Activity {
                         case 0: if (i > 0) Collections.swap(sections, i, i - 1); break;
                         case 1: if (i < sections.size() - 1) Collections.swap(sections, i, i + 1); break;
                         case 2: askName("Renombrar", s.name, name -> { s.name = name; save(); build(); }); return;
-                        case 3: sections.remove(s); break;
+                        case 3: elegirIcono(s); return;
+                        case 4: sections.remove(s); break;
                     }
                     save();
                     build();
@@ -977,6 +992,7 @@ public class MainActivity extends Activity {
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject o = arr.getJSONObject(i);
                 Section s = new Section(o.getString("name"));
+                s.icon = o.optString("icon", "");
                 JSONArray a = o.getJSONArray("apps");
                 for (int k = 0; k < a.length(); k++) s.apps.add(a.getString(k));
                 sections.add(s);
@@ -992,11 +1008,153 @@ public class MainActivity extends Activity {
             for (Section s : sections) {
                 JSONObject o = new JSONObject();
                 o.put("name", s.name);
+                if (!s.icon.isEmpty()) o.put("icon", s.icon);
                 o.put("apps", new JSONArray(s.apps));
                 arr.put(o);
             }
             prefs.edit().putString("sections", arr.toString()).apply();
         } catch (Exception ignored) { }
+    }
+
+    // ---------- Iconos 3D de las secciones (Fluent Emoji de Microsoft, licencia MIT) ----------
+
+    /** Clave del icono, el emoji al que sustituye y palabras del nombre de la sección que lo eligen solo. */
+    private static final String[][] ICONOS = {
+            {"tv", "📺", "tv", "tele", "tdt", "canales", "directo"},
+            {"cine", "📽", "cine", "pelicula", "peli"},
+            {"claqueta", "🎬", "series", "serie"},
+            {"camara_cine", "🎥", "video"},
+            {"palomitas", "🍿", "streaming", "plataforma"},
+            {"auriculares", "🎧", "musica", "music", "podcast"},
+            {"musica", "🎵", "canciones"},
+            {"radio", "📻", "radio"},
+            {"futbol", "⚽", "futbol", "deporte", "sport"},
+            {"baloncesto", "🏀", "baloncesto", "nba"},
+            {"mando", "🎮", "juego", "game", "consola"},
+            {"joystick", "🕹", "arcade", "retro"},
+            {"peluche", "🧸", "infantil", "niño", "nino", "kids", "dibujo"},
+            {"noticias", "📰", "noticia", "informativo"},
+            {"corazon", "❤", "salud", "favorit"},
+            {"estrella", "⭐", "destacad", "top"},
+            {"brillo", "🌟"},
+            {"movil", "📱", "aplicacion", "apps"},
+            {"herramientas", "🛠", "herramienta", "utilidad"},
+            {"ajustes", "⚙", "ajuste", "sistema", "configura"},
+            {"internet", "🌐", "internet", "navegador", "web"},
+            {"mundo", "🌍", "mundo", "viaje", "documental"},
+            {"foto", "📷", "foto", "galeria", "imagen"},
+            {"libros", "📚", "libro", "lectura", "educa"},
+            {"casa", "🏠", "casa", "hogar", "domotica"},
+            {"fuego", "🔥", "popular", "tendencia"},
+            {"cohete", "🚀"},
+            {"antena", "📡", "iptv", "satelite"},
+            {"micro", "🎤", "karaoke"},
+            {"guitarra", "🎸", "concierto"},
+            {"piano", "🎹"},
+            {"trofeo", "🏆", "liga", "champions"},
+            {"dado", "🎲"},
+            {"entradas", "🎟", "evento"},
+            {"carpeta", "📁", "archivo", "fichero"},
+            {"chispas", "✨", "nuevo"},
+            {"cinta", "📼", "clasico"},
+            {"dvd", "📀", "dvd"},
+            {"portatil", "💻", "ordenador", "trabajo"},
+            {"fantasma", "👻", "terror", "miedo"},
+            {"alien", "👽", "ciencia ficcion", "anime"},
+            {"unicornio", "🦄"},
+            {"coche", "🏎", "f1", "motor", "formula"},
+            {"bombilla", "💡", "idea"},
+            {"fiesta", "🎉", "fiesta"},
+            {"corona", "👑", "premium", "vip"},
+            {"regalo", "🎁", "gratis"},
+            {"cocina", "🍳", "cocina", "receta"},
+            {"gorro", "🎓", "curso", "aprender"},
+            {"candado", "🔒", "privad", "adulto"},
+            {"huellas", "🐾", "animal", "mascota"},
+            {"zapatilla", "👟", "fitness", "gym", "fit", "entrena"},
+            {"caja", "📦", "otras"},
+            {"gafas", "🕶"},
+    };
+
+    private int resIcono(String clave) {
+        return getResources().getIdentifier("sec_" + clave, "drawable", getPackageName());
+    }
+
+    /** Icono de la sección: el elegido, el que sustituye al emoji del nombre o uno según sus palabras. */
+    private String iconoSeccion(Section s) {
+        if ("-".equals(s.icon)) return null;
+        if (!s.icon.isEmpty() && resIcono(s.icon) != 0) return s.icon;
+        String n = s.name.replace("\uFE0F", "").trim();
+        for (String[] i : ICONOS) if (n.startsWith(i[1])) return i[0];
+        String t = sinTildes(sinEmoji(n));
+        for (String[] i : ICONOS)
+            for (int k = 2; k < i.length; k++)
+                if ((" " + t + " ").matches(".*[^a-z0-9]" + java.util.regex.Pattern.quote(i[k]) + ".*")) return i[0];
+        return null;
+    }
+
+    /** Quita emojis y símbolos del principio del nombre («📺 Tv» → «Tv»). */
+    private static String sinEmoji(String t) {
+        int i = 0;
+        while (i < t.length()) {
+            int c = t.codePointAt(i);
+            if (Character.isLetterOrDigit(c)) break;
+            i += Character.charCount(c);
+        }
+        String r = t.substring(i).trim();
+        return r.isEmpty() ? t : r;
+    }
+
+    /** Galería para elegir el icono de una sección con el mando. */
+    private void elegirIcono(Section s) {
+        android.widget.GridView g = new android.widget.GridView(this);
+        g.setNumColumns(6);
+        g.setVerticalSpacing(dp(6));
+        g.setHorizontalSpacing(dp(6));
+        g.setPadding(dp(12), dp(12), dp(12), dp(12));
+        g.setSelector(new GradientDrawable() {{ setColor(0x553D8BFF); setCornerRadius(dp(14)); }});
+        g.setDrawSelectorOnTop(false);
+        final List<String> claves = new ArrayList<>();
+        claves.add("-");
+        for (String[] i : ICONOS) claves.add(i[0]);
+        g.setAdapter(new android.widget.BaseAdapter() {
+            @Override public int getCount() { return claves.size(); }
+            @Override public Object getItem(int p) { return claves.get(p); }
+            @Override public long getItemId(int p) { return p; }
+            @Override public View getView(int p, View v, android.view.ViewGroup parent) {
+                String k = claves.get(p);
+                if ("-".equals(k)) {
+                    TextView tv = new TextView(MainActivity.this);
+                    tv.setText("Sin\nicono");
+                    tv.setGravity(Gravity.CENTER);
+                    tv.setTextSize(13);
+                    tv.setLayoutParams(new android.widget.AbsListView.LayoutParams(dp(64), dp(64)));
+                    return tv;
+                }
+                ImageView iv = new ImageView(MainActivity.this);
+                iv.setImageResource(resIcono(k));
+                iv.setPadding(dp(6), dp(6), dp(6), dp(6));
+                iv.setLayoutParams(new android.widget.AbsListView.LayoutParams(dp(64), dp(64)));
+                if (k.equals(iconoSeccion(s))) iv.setBackground(new GradientDrawable() {{ setStroke(dp(2), 0xFF3D8BFF); setCornerRadius(dp(14)); }});
+                return iv;
+            }
+        });
+        AlertDialog dlg = new AlertDialog.Builder(this)
+                .setTitle("Icono de «" + sinEmoji(s.name) + "»")
+                .setView(g)
+                .setNeutralButton("Automático", (d, w) -> { s.icon = ""; save(); build(); })
+                .setNegativeButton("Cancelar", null)
+                .create();
+        g.setOnItemClickListener((parent, v, p, id) -> {
+            s.icon = claves.get(p);
+            // si el nombre llevaba un emoji delante, se quita: ya lo representa el icono
+            if (!"-".equals(s.icon)) s.name = sinEmoji(s.name);
+            save(); build(); dlg.dismiss();
+        });
+        dlg.show();
+        int sel = claves.indexOf(iconoSeccion(s));
+        if (sel > 0) g.setSelection(sel);
+        g.requestFocus();
     }
 
     // ---------- Utilidades ----------
