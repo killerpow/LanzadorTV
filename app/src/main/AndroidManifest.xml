@@ -25,7 +25,7 @@
 
     <application
         android:label="Lanzador TV"
-        android:icon="@drawable/ic_app"
+        android:icon="@mipmap/ic_launcher"
         android:banner="@drawable/banner"
         android:theme="@style/AppTheme">
 
